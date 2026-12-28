@@ -51,8 +51,6 @@ public static class ImageRecognitionEndpoints
                 return Results.Ok("No change detected (pixel diff)");
         }
 
-        await File.WriteAllBytesAsync(lastImagePath, imageBytes);
-
         var mediaType = file.ContentType switch
         {
             "image/png"  => "image/png",
@@ -84,9 +82,16 @@ public static class ImageRecognitionEndpoints
             }
         }
 
+        // The workflow does not throw when Ollama is unreachable, it just returns no description.
+        // Stop here, so that Home Assistant is not told that the room is empty.
+        if (description.Length == 0)
+            return Results.Problem(
+                "The vision model returned no description. Is Ollama running?",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+
         var tags   = AgentOutput.ParseTags(tagsRaw);
         var person = AgentOutput.ContainsPerson(description, tags);
-        var label  = AgentOutput.ParseLabel(labelRaw, person);
+        var label  = AgentOutput.ParseLabel(labelRaw, person, tags);
 
         // Published before the similarity check: a person entering a familiar room may not
         // change the description enough to be stored, but Home Assistant still needs to know.
@@ -105,7 +110,10 @@ public static class ImageRecognitionEndpoints
                 descriptionEmbedding.Memory.Span);
 
             if (similarity > 0.95f)
+            {
+                await File.WriteAllBytesAsync(lastImagePath, imageBytes);
                 return Results.Ok("No significant change detected (semantic similarity)");
+            }
         }
 
         var sceneSnapshot = new SceneSnapshot
@@ -119,6 +127,9 @@ public static class ImageRecognitionEndpoints
 
         dbContext.Snapshots.Add(sceneSnapshot);
         await dbContext.SaveChangesAsync();
+
+        // Saved only after a full analysis, so that a failed one is retried with the next photo.
+        await File.WriteAllBytesAsync(lastImagePath, imageBytes);
 
         return Results.Ok(sceneSnapshot);
     }

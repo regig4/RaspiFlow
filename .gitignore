@@ -485,3 +485,4 @@ $RECYCLE.BIN/
 
 RaspberryAzure.AgentAnalyzer/.venv/*
 RaspberryAzure.AgentAnalyzer/data/*
+RaspberryAzure.ImageRecognition/*.jpg

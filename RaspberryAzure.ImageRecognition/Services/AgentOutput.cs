@@ -13,6 +13,12 @@ public static partial class AgentOutput
     private const int MaxTagWords = 3;
     private const int ProseWords = 6; // a fragment this long means the model wrote a sentence
     private const int MaxTags = 10;
+    private const int MaxLabelLength = 50; // the size of the Label column
+
+    // The categories suggested to LabelAgent in WorkflowFactory.
+    private const string LabelWords =
+        "animal|food|landscape|architecture|vehicle|document|sport|art|technology";
+
     private const string PersonWords =
         "persons?|people|humans?|man|men|woman|women|boys?|girls?|child|children|baby|babies";
 
@@ -34,15 +40,25 @@ public static partial class AgentOutput
             .ToList();
     }
 
-    /// <summary>Returns a one-word label, or a fallback when the model answered with a sentence.</summary>
-    public static string ParseLabel(string raw, bool personDetected)
+    /// <summary>
+    /// Returns a one-word label. When the model answered with a sentence, falls back to
+    /// "person", then to a known category in the answer, then to the first one-word tag.
+    /// </summary>
+    public static string ParseLabel(string raw, bool personDetected, IReadOnlyCollection<string> tags)
     {
         var label = Normalize(raw);
 
-        if (label.Length is > 0 and <= 50 && WordCount(label) == 1)
+        if (IsLabel(label))
             return label;
 
-        return personDetected ? "person" : UnknownLabel;
+        if (personDetected)
+            return "person";
+
+        var category = LabelRegex().Match(label);
+        if (category.Success)
+            return category.Value;
+
+        return tags.FirstOrDefault(IsLabel) ?? UnknownLabel;
     }
 
     /// <summary>
@@ -54,11 +70,17 @@ public static partial class AgentOutput
         return PersonRegex().IsMatch(NegatedPersonRegex().Replace(text, " "));
     }
 
+    private static bool IsLabel(string value) =>
+        value.Length is > 0 and <= MaxLabelLength && WordCount(value) == 1;
+
     private static string Normalize(string value) =>
         value.Trim().Trim('.', '"', '\'', '*', '#', '-', ' ').ToLowerInvariant();
 
     private static int WordCount(string value) =>
         value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+
+    [GeneratedRegex($@"\b({LabelWords})\b", RegexOptions.IgnoreCase)]
+    private static partial Regex LabelRegex();
 
     [GeneratedRegex($@"\b({PersonWords})\b(?!-)", RegexOptions.IgnoreCase)]
     private static partial Regex PersonRegex();
