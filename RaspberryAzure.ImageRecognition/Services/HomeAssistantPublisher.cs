@@ -10,20 +10,23 @@ namespace RaspberryAzure.ImageRecognition.Services;
 /// </summary>
 public class HomeAssistantPublisher(IConfiguration configuration, ILogger<HomeAssistantPublisher> logger)
 {
-    private const string StateTopic = "dom/kamera/scena";
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
-    private static readonly object Device = new
-    {
-        identifiers = new[] { "raspiflow_scene" },
-        name = "RaspiFlow kamera"
-    };
-
-    public async Task PublishAsync(string label, string description, IReadOnlyCollection<string> tags, bool person)
+    public async Task PublishAsync(string camera, string label, string description, IReadOnlyCollection<string> tags, bool person)
     {
         var host = configuration["Mqtt:Host"];
         if (string.IsNullOrWhiteSpace(host))
             return;
+
+        // The default camera keeps its original ids, so existing dashboards and automations still work.
+        var isDefault = camera == CameraName.Default;
+        var id = isDefault ? "raspiflow" : $"raspiflow_{camera}";
+        var stateTopic = isDefault ? "dom/kamera/scena" : $"dom/kamera/{camera}/scena";
+        var device = new
+        {
+            identifiers = new[] { $"{id}_scene" },
+            name = isDefault ? "RaspiFlow kamera" : $"RaspiFlow {camera}"
+        };
 
         try
         {
@@ -39,28 +42,28 @@ public class HomeAssistantPublisher(IConfiguration configuration, ILogger<HomeAs
 
             await client.ConnectAsync(options.Build(), cts.Token);
 
-            await SendAsync(client, "homeassistant/sensor/raspiflow_scene/config", new
+            await SendAsync(client, $"homeassistant/sensor/{id}_scene/config", new
             {
                 name = "Scena",
-                unique_id = "raspiflow_scene",
-                state_topic = StateTopic,
+                unique_id = $"{id}_scene",
+                state_topic = stateTopic,
                 value_template = "{{ value_json.label }}",
-                json_attributes_topic = StateTopic,
+                json_attributes_topic = stateTopic,
                 icon = "mdi:cctv",
-                device = Device
+                device
             }, cts.Token);
 
-            await SendAsync(client, "homeassistant/binary_sensor/raspiflow_person/config", new
+            await SendAsync(client, $"homeassistant/binary_sensor/{id}_person/config", new
             {
                 name = "Osoba w kadrze",
-                unique_id = "raspiflow_person",
-                state_topic = StateTopic,
+                unique_id = $"{id}_person",
+                state_topic = stateTopic,
                 value_template = "{{ 'ON' if value_json.person else 'OFF' }}",
                 device_class = "occupancy",
-                device = Device
+                device
             }, cts.Token);
 
-            await SendAsync(client, StateTopic, new
+            await SendAsync(client, stateTopic, new
             {
                 label,
                 person,

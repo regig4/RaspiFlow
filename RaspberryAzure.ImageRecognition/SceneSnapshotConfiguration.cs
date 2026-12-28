@@ -11,6 +11,10 @@ public class SceneSnapshotConfiguration : IEntityTypeConfiguration<SceneSnapshot
 
         builder.HasKey(x => x.Id);
 
+        builder.Property(x => x.Camera)
+            .IsRequired()
+            .HasMaxLength(CameraName.MaxLength);
+
         builder.Property(x => x.Label)
             .IsRequired()
             .HasMaxLength(100);

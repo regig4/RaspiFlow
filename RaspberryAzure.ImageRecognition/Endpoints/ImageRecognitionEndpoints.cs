@@ -38,11 +38,16 @@ public static class ImageRecognitionEndpoints
         if (file is null || file.Length == 0)
             return Results.BadRequest("No image file found in the 'image' field.");
 
+        var camera = CameraName.Parse(form["camera"]);
+        if (camera is null)
+            return Results.BadRequest("The 'camera' field allows up to 20 characters: a-z, 0-9 and _.");
+
         using var ms = new MemoryStream();
         await file.CopyToAsync(ms);
         var imageBytes = ms.ToArray();
 
-        var lastImagePath = "last.jpg";
+        // Each camera is compared only with its own previous photo.
+        var lastImagePath = camera == CameraName.Default ? "last.jpg" : $"last-{camera}.jpg";
         if (File.Exists(lastImagePath))
         {
             var lastBytes = await File.ReadAllBytesAsync(lastImagePath);
@@ -95,11 +100,12 @@ public static class ImageRecognitionEndpoints
 
         // Published before the similarity check: a person entering a familiar room may not
         // change the description enough to be stored, but Home Assistant still needs to know.
-        await homeAssistant.PublishAsync(label, description, tags, person);
+        await homeAssistant.PublishAsync(camera, label, description, tags, person);
 
         var descriptionEmbedding = await embeddingGenerator.GetEmbeddingAsync(description);
 
         var lastSnapshot = await dbContext.Snapshots
+            .Where(s => s.Camera == camera)
             .OrderByDescending(s => s.CreatedAt)
             .FirstOrDefaultAsync();
 
@@ -118,6 +124,7 @@ public static class ImageRecognitionEndpoints
 
         var sceneSnapshot = new SceneSnapshot
         {
+            Camera = camera,
             Label = label,
             Description = description,
             Tags = tags,
@@ -146,14 +153,14 @@ public static class ImageRecognitionEndpoints
             .Where(s => s.DescriptionEmbedding != null)
             .OrderBy(s => EF.Functions.VectorDistance("cosine", (SqlVector<float>)s.DescriptionEmbedding!, queryVector))
             .Take(5)
-            .Select(s => new { s.Description, s.Tags, s.Label, s.CreatedAt })
+            .Select(s => new { s.Camera, s.Description, s.Tags, s.Label, s.CreatedAt })
             .ToListAsync();
 
         if (!relevant.Any())
             return Results.Ok("No data in the database.");
 
         var context = string.Join("\n\n", relevant.Select((s, i) =>
-            $"[{i + 1}] {s.CreatedAt:yyyy-MM-dd HH:mm} | {s.Label} | {s.Description} | Tags: {string.Join(", ", s.Tags ?? [])}"));
+            $"[{i + 1}] {s.CreatedAt:yyyy-MM-dd HH:mm} | camera: {s.Camera} | {s.Label} | {s.Description} | Tags: {string.Join(", ", s.Tags ?? [])}"));
 
         var prompt = $"""
                       You are an assistant analyzing security camera recordings.
@@ -177,7 +184,7 @@ public static class ImageRecognitionEndpoints
         return Results.Ok(new
         {
             Answer = answer.ToString(),
-            Sources = relevant.Select(s => new { s.CreatedAt, s.Label })
+            Sources = relevant.Select(s => new { s.CreatedAt, s.Camera, s.Label })
         });
     }
 }
