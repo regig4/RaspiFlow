@@ -26,6 +26,7 @@ public static class ImageRecognitionEndpoints
         HttpRequest request,
         [FromKeyedServices("workflowAgent")] AIAgent workflowAgent,
         EmbeddingGenerator embeddingGenerator,
+        HomeAssistantPublisher homeAssistant,
         SceneSnapshotDbContext dbContext)
     {
         if (!request.HasFormContentType)
@@ -71,7 +72,7 @@ public static class ImageRecognitionEndpoints
 
         string description = string.Empty;
         string tagsRaw     = string.Empty;
-        string label       = string.Empty;
+        string labelRaw    = string.Empty;
 
         foreach (var msg in response.Messages)
         {
@@ -79,14 +80,17 @@ public static class ImageRecognitionEndpoints
             {
                 case "DescriptionAgent": description = msg.Text?.Trim() ?? string.Empty; break;
                 case "TagsAgent":        tagsRaw     = msg.Text?.Trim() ?? string.Empty; break;
-                case "LabelAgent":       label       = msg.Text?.Trim().ToLowerInvariant() ?? string.Empty; break;
+                case "LabelAgent":       labelRaw    = msg.Text?.Trim() ?? string.Empty; break;
             }
         }
 
-        var tags = tagsRaw
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(t => t.ToLowerInvariant())
-            .ToList();
+        var tags   = AgentOutput.ParseTags(tagsRaw);
+        var person = AgentOutput.ContainsPerson(description, tags);
+        var label  = AgentOutput.ParseLabel(labelRaw, person);
+
+        // Published before the similarity check: a person entering a familiar room may not
+        // change the description enough to be stored, but Home Assistant still needs to know.
+        await homeAssistant.PublishAsync(label, description, tags, person);
 
         var descriptionEmbedding = await embeddingGenerator.GetEmbeddingAsync(description);
 

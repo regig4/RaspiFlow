@@ -7,6 +7,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenApi();
 builder.Services.AddSingleton<EmbeddingGenerator>();
+builder.Services.AddSingleton<HomeAssistantPublisher>();
 
 var ollamaBaseUrl = builder.Configuration["Ollama:BaseUrl"] ?? "http://localhost:11434";
 var visionModel   = builder.Configuration["Ollama:VisionModel"] ?? "llava";
