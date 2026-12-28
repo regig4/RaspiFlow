@@ -91,7 +91,7 @@ functions
 //     .WithReference(db);
 
 var sql = builder.AddSqlServer("sql")
-    .WithImageTag("2025-latest")
+    .WithImageTag("2025-latest").WithDataVolume()
     .AddDatabase("SceneDb");
 
 builder.AddProject<RaspberryAzure_ImageRecognition>("imageRecognitionAgent")
