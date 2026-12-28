@@ -53,7 +53,10 @@ public static class ImageRecognitionEndpoints
             var lastBytes = await File.ReadAllBytesAsync(lastImagePath);
             var diff = ImageComparer.ComputePixelDiff(lastBytes, imageBytes);
             if (diff < 0.05f)
+            {
+                await homeAssistant.PublishHeartbeatAsync(camera);
                 return Results.Ok("No change detected (pixel diff)");
+            }
         }
 
         var mediaType = file.ContentType switch
@@ -118,6 +121,7 @@ public static class ImageRecognitionEndpoints
             if (similarity > 0.95f)
             {
                 await File.WriteAllBytesAsync(lastImagePath, imageBytes);
+                await homeAssistant.PublishHeartbeatAsync(camera);
                 return Results.Ok("No significant change detected (semantic similarity)");
             }
         }
@@ -138,6 +142,7 @@ public static class ImageRecognitionEndpoints
         // Saved only after a full analysis, so that a failed one is retried with the next photo.
         await File.WriteAllBytesAsync(lastImagePath, imageBytes);
 
+        await homeAssistant.PublishHeartbeatAsync(camera);
         return Results.Ok(sceneSnapshot);
     }
 
