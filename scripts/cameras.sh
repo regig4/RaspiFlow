@@ -6,10 +6,13 @@
 #
 # A bare name is the Mac's built-in camera, name=http... is a single photo from a URL,
 # name=rtsp... is one frame of a stream. Names allow a-z, 0-9 and _.
+#
+# Pauses while the retained MQTT message on raspiflow/cameras/enabled is OFF.
 URL=${RASPIFLOW_URL:-https://localhost:7026/label-image}
 INTERVAL=${INTERVAL:-60}
+SWITCH_URL=${SWITCH_URL:-mqtt://raspberrypi.local/raspiflow/cameras/enabled}
 
-[ $# -gt 0 ] || { sed -n '2,8p' "$0" | cut -c3-; exit 1; }
+[ $# -gt 0 ] || { sed -n '2,10p' "$0" | cut -c3-; exit 1; }
 TMP=$(mktemp -d) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 trap 'exit 0' INT TERM
@@ -23,7 +26,14 @@ take_photo() { # source file
   esac
 }
 
+cameras_off() { curl -s -m 2 "$SWITCH_URL" | grep -aq OFF; }
+
 while true; do
+  if cameras_off; then
+    echo "$(date +%T) cameras are off"
+    sleep "$INTERVAL" & wait $!
+    continue
+  fi
   for camera in "$@"; do
     name=${camera%%=*}
     source=; [ "$camera" = "$name" ] || source=${camera#*=}
